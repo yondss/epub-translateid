@@ -22,6 +22,7 @@ import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -73,6 +74,16 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
     private LinearLayout layoutMyMemoryOptions;
     private TextInputEditText etMyMemoryEmail;
 
+    private LinearLayout layoutDeepLOptions;
+    private TextInputEditText etDeepLKey;
+    private MaterialButton btnTestDeepL;
+
+    private MaterialSwitch switchProxy;
+    private LinearLayout layoutProxyOptions;
+    private AutoCompleteTextView ddProxySource;
+    private TextInputEditText etProxyUrl;
+    private MaterialButton btnTestProxy;
+
     private TextInputEditText etDelayMs;
     private MaterialSwitch switchBilingual;
     private MaterialSwitch switchMetadata;
@@ -96,6 +107,7 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
     private int selectedSourceIdx = 0;
     private int selectedTargetIdx = 0;
     private int selectedEngineIdx = 0;
+    private int selectedProxySourceIdx = 0;
 
     private String currentInputPath = "";
     private String currentBookId = "";
@@ -169,6 +181,16 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
 
         layoutMyMemoryOptions = findViewById(R.id.layoutMyMemoryOptions);
         etMyMemoryEmail = findViewById(R.id.etMyMemoryEmail);
+
+        layoutDeepLOptions = findViewById(R.id.layoutDeepLOptions);
+        etDeepLKey = findViewById(R.id.etDeepLKey);
+        btnTestDeepL = findViewById(R.id.btnTestDeepL);
+
+        switchProxy = findViewById(R.id.switchProxy);
+        layoutProxyOptions = findViewById(R.id.layoutProxyOptions);
+        ddProxySource = findViewById(R.id.ddProxySource);
+        etProxyUrl = findViewById(R.id.etProxyUrl);
+        btnTestProxy = findViewById(R.id.btnTestProxy);
 
         etDelayMs = findViewById(R.id.etDelayMs);
         switchBilingual = findViewById(R.id.switchBilingual);
@@ -265,6 +287,8 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
                     etDelayMs.setText("1500");
                 } else if (AppConfig.ENGINE_MYMEMORY.equals(eng)) {
                     etDelayMs.setText("800");
+                } else if (AppConfig.ENGINE_DEEPL.equals(eng)) {
+                    etDelayMs.setText("500");
                 } else {
                     etDelayMs.setText("300");
                 }
@@ -275,6 +299,23 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
         ArrayAdapter<String> modelAdapter = new ArrayAdapter<>(
                 this, android.R.layout.simple_dropdown_item_1line, AppConfig.GEMINI_MODEL_PRESETS);
         ddGeminiModel.setAdapter(modelAdapter);
+
+        ArrayAdapter<String> proxyAdapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_dropdown_item_1line, AppConfig.PROXY_SOURCE_LABELS);
+        ddProxySource.setAdapter(proxyAdapter);
+        ddProxySource.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                selectedProxySourceIdx = position;
+                String presetUrl = AppConfig.PROXY_SOURCE_URLS[position];
+                if (!IoUtils.isBlank(presetUrl)) {
+                    etProxyUrl.setText(presetUrl);
+                } else {
+                    etProxyUrl.setText("");
+                }
+                savePreferences();
+            }
+        });
     }
 
     private void loadPreferences() {
@@ -295,11 +336,23 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
         etGeminiBatch.setText(String.valueOf(prefs.getInt(AppConfig.KEY_GEMINI_BATCH, 15)));
         etGeminiGlossary.setText(prefs.getString(AppConfig.KEY_GEMINI_GLOSSARY, ""));
         etMyMemoryEmail.setText(prefs.getString(AppConfig.KEY_MYMEMORY_EMAIL, ""));
+        etDeepLKey.setText(prefs.getString(AppConfig.KEY_DEEPL_KEY, ""));
         etDelayMs.setText(String.valueOf(prefs.getInt(AppConfig.KEY_DELAY_MS, 300)));
         switchBilingual.setChecked(prefs.getBoolean(AppConfig.KEY_BILINGUAL, false));
         switchMetadata.setChecked(prefs.getBoolean(AppConfig.KEY_TRANSLATE_META, true));
 
+        selectedProxySourceIdx = AppConfig.indexOf(AppConfig.PROXY_SOURCE_CODES,
+                prefs.getString(AppConfig.KEY_PROXY_SOURCE, AppConfig.PROXY_SOURCE_MONOSANS));
+        ddProxySource.setText(AppConfig.PROXY_SOURCE_LABELS[selectedProxySourceIdx], false);
+        String savedProxyUrl = prefs.getString(AppConfig.KEY_PROXY_URL, "");
+        if (IoUtils.isBlank(savedProxyUrl)) {
+            savedProxyUrl = AppConfig.PROXY_SOURCE_URLS[selectedProxySourceIdx];
+        }
+        etProxyUrl.setText(savedProxyUrl);
+        switchProxy.setChecked(prefs.getBoolean(AppConfig.KEY_PROXY_ENABLED, false));
+
         updateEnginePanels();
+        updateProxyPanel();
 
         String savedOutPath = prefs.getString(AppConfig.KEY_LAST_OUTPUT_PATH, "");
         String savedOutName = prefs.getString(AppConfig.KEY_LAST_OUTPUT_NAME, "");
@@ -323,6 +376,10 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
                 .putInt(AppConfig.KEY_GEMINI_BATCH, parseIntSafe(getTextTrimmed(etGeminiBatch), 15, 1, 30))
                 .putString(AppConfig.KEY_GEMINI_GLOSSARY, getTextTrimmed(etGeminiGlossary))
                 .putString(AppConfig.KEY_MYMEMORY_EMAIL, getTextTrimmed(etMyMemoryEmail))
+                .putString(AppConfig.KEY_DEEPL_KEY, getTextTrimmed(etDeepLKey))
+                .putBoolean(AppConfig.KEY_PROXY_ENABLED, switchProxy.isChecked())
+                .putString(AppConfig.KEY_PROXY_SOURCE, AppConfig.PROXY_SOURCE_CODES[selectedProxySourceIdx])
+                .putString(AppConfig.KEY_PROXY_URL, getTextTrimmed(etProxyUrl))
                 .putInt(AppConfig.KEY_DELAY_MS, parseIntSafe(getTextTrimmed(etDelayMs), 300, 0, 30000))
                 .putBoolean(AppConfig.KEY_BILINGUAL, switchBilingual.isChecked())
                 .putBoolean(AppConfig.KEY_TRANSLATE_META, switchMetadata.isChecked())
@@ -333,6 +390,11 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
         String eng = AppConfig.ENGINE_CODES[selectedEngineIdx];
         layoutGeminiOptions.setVisibility(AppConfig.ENGINE_GEMINI.equals(eng) ? View.VISIBLE : View.GONE);
         layoutMyMemoryOptions.setVisibility(AppConfig.ENGINE_MYMEMORY.equals(eng) ? View.VISIBLE : View.GONE);
+        layoutDeepLOptions.setVisibility(AppConfig.ENGINE_DEEPL.equals(eng) ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateProxyPanel() {
+        layoutProxyOptions.setVisibility(switchProxy.isChecked() ? View.VISIBLE : View.GONE);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -348,6 +410,28 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
             @Override
             public void onClick(View v) {
                 testGeminiApi();
+            }
+        });
+
+        btnTestDeepL.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                testDeepLApi();
+            }
+        });
+
+        switchProxy.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                updateProxyPanel();
+                savePreferences();
+            }
+        });
+
+        btnTestProxy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                testProxySource();
             }
         });
 
@@ -608,6 +692,86 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
         }, "GeminiTestWorker").start();
     }
 
+    private void testDeepLApi() {
+        final String key = getTextTrimmed(etDeepLKey);
+        if (key.isEmpty()) {
+            showErrorDialog("API Key Kosong", "Masukkan DeepL API Key terlebih dahulu.");
+            return;
+        }
+        btnTestDeepL.setEnabled(false);
+        btnTestDeepL.setText("Menguji koneksi…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final String result = TranslationEngine.testDeepLConnection(key);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnTestDeepL.setEnabled(true);
+                            btnTestDeepL.setText(R.string.btn_test_deepl);
+                            new MaterialAlertDialogBuilder(MainActivity.this)
+                                    .setTitle("Koneksi DeepL Berhasil")
+                                    .setMessage(result)
+                                    .setPositiveButton("OK", null)
+                                    .show();
+                        }
+                    });
+                } catch (final Exception e) {
+                    final String msg = IoUtils.redactSecret(e.getMessage(), key);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnTestDeepL.setEnabled(true);
+                            btnTestDeepL.setText(R.string.btn_test_deepl);
+                            showErrorDialog("Koneksi DeepL Gagal", msg);
+                        }
+                    });
+                }
+            }
+        }, "DeepLTestWorker").start();
+    }
+
+    private void testProxySource() {
+        final String url = getTextTrimmed(etProxyUrl);
+        if (url.isEmpty()) {
+            showErrorDialog("URL Kosong", "Masukkan URL daftar proxy terlebih dahulu.");
+            return;
+        }
+        btnTestProxy.setEnabled(false);
+        btnTestProxy.setText("Mengambil & menguji proxy…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final String result = ProxyRotator.testSource(url, null);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnTestProxy.setEnabled(true);
+                            btnTestProxy.setText(R.string.btn_test_proxy);
+                            new MaterialAlertDialogBuilder(MainActivity.this)
+                                    .setTitle("Tes Daftar Proxy")
+                                    .setMessage(result)
+                                    .setPositiveButton("OK", null)
+                                    .show();
+                        }
+                    });
+                } catch (final Exception e) {
+                    final String msg = IoUtils.redactSecret(e.getMessage(), url);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            btnTestProxy.setEnabled(true);
+                            btnTestProxy.setText(R.string.btn_test_proxy);
+                            showErrorDialog("Tes Proxy Gagal", msg);
+                        }
+                    });
+                }
+            }
+        }, "ProxyTestWorker").start();
+    }
+
     private void startTranslation() {
         if (IoUtils.isBlank(currentInputPath) || !new File(currentInputPath).exists()) {
             showErrorDialog("File Belum Dipilih", "Silakan pilih file .epub terlebih dahulu.");
@@ -625,6 +789,19 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
         String geminiKey = getTextTrimmed(etGeminiKey);
         if (AppConfig.ENGINE_GEMINI.equals(engine) && geminiKey.isEmpty()) {
             showErrorDialog("API Key Diperlukan", "Masukkan Gemini API Key untuk menggunakan engine Gemini.");
+            return;
+        }
+
+        String deeplKey = getTextTrimmed(etDeepLKey);
+        if (AppConfig.ENGINE_DEEPL.equals(engine) && deeplKey.isEmpty()) {
+            showErrorDialog("API Key Diperlukan", "Masukkan DeepL API Key untuk menggunakan engine DeepL.");
+            return;
+        }
+
+        boolean proxyEnabled = switchProxy.isChecked();
+        String proxyUrl = getTextTrimmed(etProxyUrl);
+        if (proxyEnabled && proxyUrl.isEmpty()) {
+            showErrorDialog("URL Proxy Kosong", "Masukkan URL daftar proxy atau pilih sumber proxy terlebih dahulu.");
             return;
         }
 
@@ -651,6 +828,9 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
         serviceIntent.putExtra(TranslationService.EXTRA_GEMINI_BATCH, batch);
         serviceIntent.putExtra(TranslationService.EXTRA_GEMINI_GLOSSARY, getTextTrimmed(etGeminiGlossary));
         serviceIntent.putExtra(TranslationService.EXTRA_MYMEMORY_EMAIL, getTextTrimmed(etMyMemoryEmail));
+        serviceIntent.putExtra(TranslationService.EXTRA_DEEPL_KEY, deeplKey);
+        serviceIntent.putExtra(TranslationService.EXTRA_PROXY_ENABLED, proxyEnabled);
+        serviceIntent.putExtra(TranslationService.EXTRA_PROXY_URL, proxyUrl);
         serviceIntent.putExtra(TranslationService.EXTRA_DELAY_MS, delayMs);
         serviceIntent.putExtra(TranslationService.EXTRA_BILINGUAL, switchBilingual.isChecked());
         serviceIntent.putExtra(TranslationService.EXTRA_TRANSLATE_META, switchMetadata.isChecked());
@@ -762,6 +942,12 @@ public class MainActivity extends AppCompatActivity implements TranslationState.
         etGeminiGlossary.setEnabled(!running);
         btnTestGemini.setEnabled(!running);
         etMyMemoryEmail.setEnabled(!running);
+        etDeepLKey.setEnabled(!running);
+        btnTestDeepL.setEnabled(!running);
+        switchProxy.setEnabled(!running);
+        ddProxySource.setEnabled(!running);
+        etProxyUrl.setEnabled(!running);
+        btnTestProxy.setEnabled(!running);
         etDelayMs.setEnabled(!running);
         switchBilingual.setEnabled(!running);
         switchMetadata.setEnabled(!running);

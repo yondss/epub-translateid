@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">EPUB Translator</string>
-    <string name="app_subtitle">Google Translate • MyMemory • Gemini API</string>
+    <string name="app_subtitle">Google Translate • MyMemory • Gemini • DeepL</string>
     <string name="card_file_title">File EPUB</string>
     <string name="btn_select_epub">Pilih File .EPUB</string>
     <string name="no_file_selected">Belum ada file dipilih.</string>
@@ -16,6 +16,14 @@
     <string name="hint_gemini_glossary">Contoh: Pertahankan honorifik -san/-kun. Gunakan gaya bahasa novel santai.</string>
     <string name="btn_test_gemini">Tes Koneksi Gemini</string>
     <string name="label_mymemory_email">Email MyMemory (Opsional, kuota 50rb/hari)</string>
+    <string name="label_deepl_key">DeepL API Key</string>
+    <string name="hint_deepl_plan">Endpoint otomatis: key berakhiran :fx memakai DeepL API Free, lainnya memakai Pro.</string>
+    <string name="btn_test_deepl">Tes Koneksi DeepL</string>
+    <string name="switch_proxy">Gunakan Rotasi Proxy (bypass rate limit 429)</string>
+    <string name="label_proxy_source">Sumber Daftar Proxy</string>
+    <string name="label_proxy_url">URL Daftar Proxy (bisa diedit manual)</string>
+    <string name="hint_proxy_warning">Proxy publik gratis tidak terpercaya dan bisa mati sewaktu-waktu. Koneksi API tetap HTTPS, tetapi operator proxy dapat melihat metadata koneksi. Fitur ini best-effort dan berpotensi melanggar ToS penyedia.</string>
+    <string name="btn_test_proxy">Ambil &amp; Uji Daftar Proxy</string>
     <string name="label_delay_ms">Jeda Antar Request (ms)</string>
     <string name="switch_bilingual">Mode Bilingual (Simpan teks asli + terjemahan)</string>
     <string name="switch_metadata">Terjemahkan Judul, Deskripsi &amp; Daftar Isi (TOC)</string>

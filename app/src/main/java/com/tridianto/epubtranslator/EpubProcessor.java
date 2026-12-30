@@ -587,9 +587,16 @@ public final class EpubProcessor {
             return;
         }
 
-        int batchSize = AppConfig.ENGINE_GEMINI.equals(config.engine)
-                ? config.geminiBatch
-                : (AppConfig.ENGINE_GOOGLE.equals(config.engine) ? 15 : 4);
+        int batchSize;
+        if (AppConfig.ENGINE_GEMINI.equals(config.engine)) {
+            batchSize = config.geminiBatch;
+        } else if (AppConfig.ENGINE_DEEPL.equals(config.engine)) {
+            batchSize = 20;
+        } else if (AppConfig.ENGINE_GOOGLE.equals(config.engine)) {
+            batchSize = 15;
+        } else {
+            batchSize = 4;
+        }
 
         for (int start = 0; start < uncached.size(); start += batchSize) {
             state.checkCancelled();

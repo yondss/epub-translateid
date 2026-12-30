@@ -44,7 +44,7 @@ public final class TranslationState {
     private volatile String lastOutputPath = "";
     private volatile String lastOutputName = "";
     private volatile boolean completedSuccess = false;
-    private volatile String secretToRedact = "";
+    private volatile String[] secretsToRedact = new String[0];
 
     private TranslationState() {
     }
@@ -63,8 +63,8 @@ public final class TranslationState {
         listeners.remove(listener);
     }
 
-    public void beginJob(String secretToRedact, String initialStatus) {
-        this.secretToRedact = secretToRedact == null ? "" : secretToRedact;
+    public void beginJob(String initialStatus, String... secrets) {
+        this.secretsToRedact = secrets == null ? new String[0] : secrets.clone();
         this.cancelRequested.set(false);
         this.running = true;
         this.completedSuccess = false;
@@ -151,7 +151,7 @@ public final class TranslationState {
     }
 
     public void log(String message) {
-        String safe = IoUtils.redactSecret(message, secretToRedact);
+        String safe = IoUtils.redactSecrets(message, secretsToRedact);
         String ts;
         synchronized (logLock) {
             ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());

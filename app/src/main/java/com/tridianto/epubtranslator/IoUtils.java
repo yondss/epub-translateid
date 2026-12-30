@@ -225,6 +225,16 @@ public final class IoUtils {
         return text;
     }
 
+    public static String redactSecrets(String text, String... secrets) {
+        String out = text == null ? "" : text;
+        if (secrets != null) {
+            for (String secret : secrets) {
+                out = redactSecret(out, secret);
+            }
+        }
+        return out;
+    }
+
     public static boolean hasTranslatableLetter(String text) {
         if (text == null || text.isEmpty()) {
             return false;

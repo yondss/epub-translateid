@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.HttpURLConnection;
+import java.net.Proxy;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -30,15 +31,23 @@ public final class TranslationEngine {
 
     private static final int CONNECT_TIMEOUT_MS = 20000;
     private static final int READ_TIMEOUT_MS = 90000;
+    private static final int PROXY_CONNECT_TIMEOUT_MS = 8000;
+    private static final int PROXY_READ_TIMEOUT_MS = 60000;
     private static final int MAX_RETRIES = 4;
+    private static final int MAX_PROXY_ATTEMPTS = 5;
+    private static final int DEEPL_MAX_TEXTS = 50;
+    private static final int DEEPL_MAX_TEXT_BYTES = 64 * 1024;
     private static final String NL_TOKEN = " [[BRNL]] ";
     private static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36";
 
     private final AppConfig.JobConfig config;
+    private final ProxyRotator proxyRotator;
     private String lastDetectedMyMemoryLang = "";
+    private boolean proxyFallbackNotified = false;
 
     public TranslationEngine(AppConfig.JobConfig config) {
         this.config = config;
+        this.proxyRotator = config.proxyEnabled ? new ProxyRotator(config.proxyUrl) : null;
     }
 
     public List<String> translateBatch(List<String> texts, TranslationState state)
@@ -50,6 +59,8 @@ public final class TranslationEngine {
 
         if (AppConfig.ENGINE_GEMINI.equals(config.engine)) {
             return translateGeminiBatch(texts, state);
+        } else if (AppConfig.ENGINE_DEEPL.equals(config.engine)) {
+            return translateDeepLBatch(texts, state);
         } else if (AppConfig.ENGINE_MYMEMORY.equals(config.engine)) {
             return translateMyMemoryBatch(texts, state);
         } else {
@@ -81,7 +92,8 @@ public final class TranslationEngine {
         headers.put("x-goog-api-key", key);
         headers.put("Content-Type", "application/json; charset=UTF-8");
 
-        HttpResponse resp = doRequest("POST", url, headers, body.toString().getBytes(StandardCharsets.UTF_8), key);
+        HttpResponse resp = doHttpRequest("POST", url, headers, body.toString().getBytes(StandardCharsets.UTF_8),
+                key, null, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
         if (resp.code < 200 || resp.code >= 300) {
             String err = extractGoogleApiError(resp.body, key);
             throw new IOException("HTTP " + resp.code + ": " + err);
@@ -91,6 +103,40 @@ public final class TranslationEngine {
             throw new IOException("Respons Gemini kosong.");
         }
         return "Berhasil (" + mdl + "): " + text.trim();
+    }
+
+    public static String testDeepLConnection(String apiKey) throws IOException {
+        String key = apiKey == null ? "" : apiKey.trim();
+        if (key.isEmpty()) {
+            throw new IOException("API Key DeepL masih kosong.");
+        }
+        String url = deepLBaseUrl(key) + "/v2/translate";
+        JSONObject payload = new JSONObject();
+        try {
+            JSONArray texts = new JSONArray();
+            texts.put("Good morning, adventurer.");
+            payload.put("text", texts);
+            payload.put("target_lang", "ID");
+        } catch (JSONException e) {
+            throw new IOException("Gagal membangun request JSON DeepL: " + e.getMessage(), e);
+        }
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Authorization", "DeepL-Auth-Key " + key);
+        headers.put("Content-Type", "application/json; charset=UTF-8");
+        headers.put("User-Agent", USER_AGENT);
+
+        HttpResponse resp = doHttpRequest("POST", url, headers,
+                payload.toString().getBytes(StandardCharsets.UTF_8), key, null,
+                CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+        if (resp.code < 200 || resp.code >= 300) {
+            throw new IOException("HTTP " + resp.code + ": " + extractDeepLError(resp.body, key));
+        }
+        List<String> out = parseDeepLTranslations(resp.body);
+        if (out.isEmpty() || IoUtils.isBlank(out.get(0))) {
+            throw new IOException("Respons DeepL kosong.");
+        }
+        String plan = isDeepLFreeKey(key) ? "Free" : "Pro";
+        return "Berhasil (DeepL " + plan + "): " + out.get(0).trim();
     }
 
     // ==================== GOOGLE TRANSLATE ====================
@@ -196,11 +242,11 @@ public final class TranslationEngine {
                 HttpResponse resp;
                 if (text.length() <= 700) {
                     String fullUrl = queryBase + "&q=" + urlEncode(text);
-                    resp = doRequest("GET", fullUrl, headers, null, "");
+                    resp = doRequest("GET", fullUrl, headers, null, "", state);
                 } else {
                     headers.put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
                     byte[] body = ("q=" + urlEncode(text)).getBytes(StandardCharsets.UTF_8);
-                    resp = doRequest("POST", queryBase, headers, body, "");
+                    resp = doRequest("POST", queryBase, headers, body, "", state);
                 }
                 if (resp.code == 429 || resp.code >= 500) {
                     if (attempt == MAX_RETRIES) {
@@ -302,7 +348,7 @@ public final class TranslationEngine {
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
             state.checkCancelled();
             try {
-                HttpResponse resp = doRequest("GET", url, headers, null, "");
+                HttpResponse resp = doRequest("GET", url, headers, null, "", state);
                 if (resp.code == 429) {
                     throw new FatalTranslationException("Kuota harian MyMemory habis (HTTP 429). Gunakan email MyMemory, ganti engine ke Google/Gemini, atau lanjutkan besok (progres aman di cache).");
                 }
@@ -350,6 +396,260 @@ public final class TranslationEngine {
             }
         }
         throw new IOException("Gagal menghubungi MyMemory API.");
+    }
+
+    // ==================== DEEPL API ====================
+
+    private static boolean isDeepLFreeKey(String key) {
+        return key != null && key.trim().toLowerCase(Locale.US).endsWith(":fx");
+    }
+
+    private static String deepLBaseUrl(String key) {
+        return isDeepLFreeKey(key) ? "https://api-free.deepl.com" : "https://api.deepl.com";
+    }
+
+    private static String toDeepLSourceLang(String code) {
+        if (IoUtils.isBlank(code) || "auto".equals(code)) {
+            return null;
+        }
+        if ("en".equals(code)) return "EN";
+        if ("ja".equals(code)) return "JA";
+        if ("zh-CN".equals(code) || "zh-TW".equals(code)) return "ZH";
+        if ("ko".equals(code)) return "KO";
+        if ("ru".equals(code)) return "RU";
+        if ("fr".equals(code)) return "FR";
+        if ("de".equals(code)) return "DE";
+        if ("es".equals(code)) return "ES";
+        if ("id".equals(code)) return "ID";
+        if ("ms".equals(code)) return "MS";
+        return code.toUpperCase(Locale.US);
+    }
+
+    private static String toDeepLTargetLang(String code) {
+        if (IoUtils.isBlank(code)) {
+            return null;
+        }
+        if ("en".equals(code)) return "EN-US";
+        if ("zh-CN".equals(code)) return "ZH-HANS";
+        if ("zh-TW".equals(code)) return "ZH-HANT";
+        if ("ja".equals(code)) return "JA";
+        if ("ko".equals(code)) return "KO";
+        if ("ru".equals(code)) return "RU";
+        if ("fr".equals(code)) return "FR";
+        if ("de".equals(code)) return "DE";
+        if ("es".equals(code)) return "ES";
+        if ("id".equals(code)) return "ID";
+        if ("ms".equals(code)) return "MS";
+        return code.toUpperCase(Locale.US);
+    }
+
+    private List<String> translateDeepLBatch(List<String> texts, TranslationState state)
+            throws IOException, TranslationState.CancelledException {
+        if (IoUtils.isBlank(config.deeplKey)) {
+            throw new FatalTranslationException("API Key DeepL belum diisi.");
+        }
+        String tgt = toDeepLTargetLang(config.tgtLang);
+        if (IoUtils.isBlank(tgt)) {
+            throw new FatalTranslationException("Bahasa tujuan DeepL belum dipilih.");
+        }
+        String src = toDeepLSourceLang(config.srcLang);
+
+        List<String> results = new ArrayList<>(texts.size());
+        for (int i = 0; i < texts.size(); i++) {
+            results.add(null);
+        }
+
+        List<String> pendingTexts = new ArrayList<>();
+        List<Integer> pendingIndices = new ArrayList<>();
+        int pendingBytes = 0;
+        for (int i = 0; i < texts.size(); i++) {
+            state.checkCancelled();
+            String t = texts.get(i);
+            if (IoUtils.isBlank(t) || !IoUtils.hasTranslatableLetter(t)) {
+                results.set(i, t);
+                continue;
+            }
+            int bytes = IoUtils.utf8ByteLength(t);
+            if (bytes > DEEPL_MAX_TEXT_BYTES) {
+                results.set(i, translateDeepLSingle(t, src, tgt, state));
+                continue;
+            }
+            if (!pendingTexts.isEmpty()
+                    && (pendingTexts.size() >= DEEPL_MAX_TEXTS || pendingBytes + bytes > DEEPL_MAX_TEXT_BYTES)) {
+                flushDeepLPending(pendingTexts, pendingIndices, results, src, tgt, state);
+                pendingTexts.clear();
+                pendingIndices.clear();
+                pendingBytes = 0;
+            }
+            pendingTexts.add(t);
+            pendingIndices.add(i);
+            pendingBytes += bytes;
+        }
+        if (!pendingTexts.isEmpty()) {
+            flushDeepLPending(pendingTexts, pendingIndices, results, src, tgt, state);
+        }
+        for (int i = 0; i < results.size(); i++) {
+            if (results.get(i) == null) {
+                results.set(i, texts.get(i));
+            }
+        }
+        return results;
+    }
+
+    private void flushDeepLPending(
+            List<String> pendingTexts,
+            List<Integer> pendingIndices,
+            List<String> results,
+            String src,
+            String tgt,
+            TranslationState state) throws IOException, TranslationState.CancelledException {
+        List<String> translated = callDeepLRequest(pendingTexts, src, tgt, state);
+        boolean valid = translated.size() == pendingTexts.size();
+        if (valid) {
+            for (int i = 0; i < pendingTexts.size(); i++) {
+                if (!IoUtils.isBlank(pendingTexts.get(i)) && IoUtils.isBlank(translated.get(i))) {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if (valid) {
+            for (int i = 0; i < translated.size(); i++) {
+                results.set(pendingIndices.get(i), translated.get(i));
+            }
+            delayAfterCall(state);
+        } else {
+            state.log("Batch DeepL tidak sesuai (" + translated.size() + "/" + pendingTexts.size()
+                    + "), beralih per-paragraf…");
+            for (int i = 0; i < pendingTexts.size(); i++) {
+                results.set(pendingIndices.get(i), translateDeepLSingle(pendingTexts.get(i), src, tgt, state));
+            }
+        }
+    }
+
+    private String translateDeepLSingle(String text, String src, String tgt, TranslationState state)
+            throws IOException, TranslationState.CancelledException {
+        if (IoUtils.isBlank(text) || !IoUtils.hasTranslatableLetter(text)) {
+            return text;
+        }
+        List<String> pieces = splitByUtf8Bytes(text, DEEPL_MAX_TEXT_BYTES);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < pieces.size(); i++) {
+            state.checkCancelled();
+            List<String> one = callDeepLRequest(Collections.singletonList(pieces.get(i)), src, tgt, state);
+            if (one.size() != 1) {
+                throw new IOException("Jumlah terjemahan DeepL tidak sesuai (" + one.size() + "/1).");
+            }
+            String tr = one.get(0);
+            if (i > 0 && out.length() > 0 && !endsWithWhitespace(out)) {
+                out.append(' ');
+            }
+            out.append(tr);
+            delayAfterCall(state);
+        }
+        return out.toString();
+    }
+
+    private List<String> callDeepLRequest(List<String> texts, String src, String tgt, TranslationState state)
+            throws IOException, TranslationState.CancelledException {
+        String url = deepLBaseUrl(config.deeplKey) + "/v2/translate";
+        JSONObject payload = new JSONObject();
+        try {
+            JSONArray arr = new JSONArray();
+            for (String t : texts) {
+                arr.put(t);
+            }
+            payload.put("text", arr);
+            payload.put("target_lang", tgt);
+            if (!IoUtils.isBlank(src)) {
+                payload.put("source_lang", src);
+            }
+        } catch (JSONException e) {
+            throw new IOException("Gagal menyusun payload DeepL: " + e.getMessage(), e);
+        }
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Authorization", "DeepL-Auth-Key " + config.deeplKey);
+        headers.put("Content-Type", "application/json; charset=UTF-8");
+        headers.put("User-Agent", USER_AGENT);
+        byte[] bodyBytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+
+        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            state.checkCancelled();
+            try {
+                HttpResponse resp = doRequest("POST", url, headers, bodyBytes, config.deeplKey, state);
+                if (resp.code == 456) {
+                    throw new FatalTranslationException(
+                            "Kuota DeepL habis (HTTP 456). Perpanjang paket atau tunggu periode berikutnya.");
+                }
+                if (resp.code == 400 || resp.code == 401 || resp.code == 403 || resp.code == 404) {
+                    throw new FatalTranslationException("DeepL API HTTP " + resp.code + ": "
+                            + extractDeepLError(resp.body, config.deeplKey));
+                }
+                if (resp.code == 429 || resp.code >= 500) {
+                    if (attempt == MAX_RETRIES) {
+                        throw new IOException("DeepL API HTTP " + resp.code + ": "
+                                + extractDeepLError(resp.body, config.deeplKey));
+                    }
+                    long waitMs = computeBackoffMs(attempt, resp.retryAfterSeconds);
+                    state.log("DeepL HTTP " + resp.code + ", tunggu " + (waitMs / 1000) + " dtk…");
+                    state.sleepInterruptible(waitMs);
+                    continue;
+                }
+                if (resp.code < 200 || resp.code >= 300) {
+                    throw new IOException("DeepL API HTTP " + resp.code + ": "
+                            + extractDeepLError(resp.body, config.deeplKey));
+                }
+                return parseDeepLTranslations(resp.body);
+            } catch (FatalTranslationException e) {
+                throw e;
+            } catch (IOException e) {
+                if (attempt == MAX_RETRIES) {
+                    throw e;
+                }
+                long waitMs = computeBackoffMs(attempt, -1);
+                state.log("DeepL error: " + IoUtils.redactSecret(trimSnippet(e.getMessage()), config.deeplKey)
+                        + " — ulang dalam " + (waitMs / 1000) + " dtk…");
+                state.sleepInterruptible(waitMs);
+            }
+        }
+        throw new IOException("Gagal menghubungi DeepL API.");
+    }
+
+    private static List<String> parseDeepLTranslations(String jsonBody) throws IOException {
+        try {
+            JSONObject root = new JSONObject(jsonBody);
+            JSONArray translations = root.optJSONArray("translations");
+            if (translations == null) {
+                throw new IOException("Format respons DeepL tidak dikenali.");
+            }
+            List<String> out = new ArrayList<>(translations.length());
+            for (int i = 0; i < translations.length(); i++) {
+                JSONObject item = translations.optJSONObject(i);
+                if (item == null) {
+                    out.add("");
+                } else {
+                    out.add(item.optString("text", ""));
+                }
+            }
+            return out;
+        } catch (JSONException e) {
+            throw new IOException("Gagal membaca JSON DeepL: " + e.getMessage(), e);
+        }
+    }
+
+    private static String extractDeepLError(String body, String secret) {
+        String msg = "";
+        if (!IoUtils.isBlank(body)) {
+            try {
+                JSONObject obj = new JSONObject(body);
+                msg = obj.optString("message", "");
+            } catch (JSONException ignored) {
+            }
+            if (msg.isEmpty()) {
+                msg = trimSnippet(body);
+            }
+        }
+        return IoUtils.redactSecret(msg, secret);
     }
 
     // ==================== GEMINI API ====================
@@ -429,7 +729,7 @@ public final class TranslationEngine {
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
             state.checkCancelled();
             try {
-                HttpResponse resp = doRequest("POST", url, headers, bodyBytes, config.geminiKey);
+                HttpResponse resp = doRequest("POST", url, headers, bodyBytes, config.geminiKey, state);
                 if (resp.code == 400 || resp.code == 401 || resp.code == 403 || resp.code == 404) {
                     String err = extractGoogleApiError(resp.body, config.geminiKey);
                     throw new FatalTranslationException("Gemini API HTTP " + resp.code + " (" + config.geminiModel + "): " + err);
@@ -651,19 +951,79 @@ public final class TranslationEngine {
         }
     }
 
-    private static HttpResponse doRequest(
+    private HttpResponse doRequest(
             String method,
             String urlStr,
             Map<String, String> headers,
             byte[] bodyBytes,
-            String secretToRedact) throws IOException {
+            String secretToRedact,
+            TranslationState state) throws IOException, TranslationState.CancelledException {
+        if (proxyRotator == null || !proxyRotator.hasSourceUrl()) {
+            if (proxyRotator != null) {
+                notifyProxyFallback(state);
+            }
+            return doHttpRequest(method, urlStr, headers, bodyBytes, secretToRedact,
+                    null, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+        }
+
+        proxyRotator.ensureReady(state, false);
+        int attempts = 0;
+        while (attempts < MAX_PROXY_ATTEMPTS) {
+            state.checkCancelled();
+            ProxyRotator.ProxyEntry entry = proxyRotator.nextProxy();
+            if (entry == null) {
+                break;
+            }
+            attempts++;
+            try {
+                HttpResponse resp = doHttpRequest(method, urlStr, headers, bodyBytes, secretToRedact,
+                        entry.proxy, PROXY_CONNECT_TIMEOUT_MS, PROXY_READ_TIMEOUT_MS);
+                if (resp.code == 429) {
+                    proxyRotator.markRateLimited(entry);
+                    state.log("Proxy " + entry.address() + " kena HTTP 429, rotasi… ("
+                            + attempts + "/" + MAX_PROXY_ATTEMPTS + ")");
+                    continue;
+                }
+                if (resp.code == 403 || resp.code == 407 || resp.code >= 500) {
+                    proxyRotator.markFailed(entry);
+                    state.log("Proxy " + entry.address() + " HTTP " + resp.code + ", coba proxy lain…");
+                    continue;
+                }
+                return resp;
+            } catch (IOException e) {
+                proxyRotator.markFailed(entry);
+                state.log("Proxy " + entry.address() + " gagal (" + trimSnippet(e.getMessage())
+                        + "), coba proxy lain…");
+            }
+        }
+        notifyProxyFallback(state);
+        return doHttpRequest(method, urlStr, headers, bodyBytes, secretToRedact,
+                null, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+    }
+
+    private void notifyProxyFallback(TranslationState state) {
+        if (!proxyFallbackNotified) {
+            proxyFallbackNotified = true;
+            state.log("Proxy: tidak ada proxy sehat yang tersedia, memakai koneksi langsung sementara.");
+        }
+    }
+
+    private static HttpResponse doHttpRequest(
+            String method,
+            String urlStr,
+            Map<String, String> headers,
+            byte[] bodyBytes,
+            String secretToRedact,
+            Proxy proxy,
+            int connectTimeoutMs,
+            int readTimeoutMs) throws IOException {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(urlStr);
-            conn = (HttpURLConnection) url.openConnection();
+            conn = (HttpURLConnection) (proxy == null ? url.openConnection() : url.openConnection(proxy));
             conn.setRequestMethod(method);
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
             conn.setInstanceFollowRedirects(true);
             conn.setUseCaches(false);
             if (headers != null) {

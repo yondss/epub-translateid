@@ -10,17 +10,50 @@ public final class AppConfig {
     public static final String ENGINE_GOOGLE = "google";
     public static final String ENGINE_MYMEMORY = "mymemory";
     public static final String ENGINE_GEMINI = "gemini";
+    public static final String ENGINE_DEEPL = "deepl";
 
     public static final String[] ENGINE_CODES = new String[] {
             ENGINE_GOOGLE,
             ENGINE_MYMEMORY,
-            ENGINE_GEMINI
+            ENGINE_GEMINI,
+            ENGINE_DEEPL
     };
 
     public static final String[] ENGINE_LABELS = new String[] {
             "Google Translate (Gratis)",
             "MyMemory API (Gratis)",
-            "Gemini API (Sastra / Natural)"
+            "Gemini API (Sastra / Natural)",
+            "DeepL API (Natural)"
+    };
+
+    public static final String PROXY_SOURCE_MONOSANS = "monosans";
+    public static final String PROXY_SOURCE_PROXIFLY = "proxifly";
+    public static final String PROXY_SOURCE_THESPEEDX = "thespeedx";
+    public static final String PROXY_SOURCE_PROXYSCRAPE = "proxyscrape";
+    public static final String PROXY_SOURCE_CUSTOM = "custom";
+
+    public static final String[] PROXY_SOURCE_CODES = new String[] {
+            PROXY_SOURCE_MONOSANS,
+            PROXY_SOURCE_PROXIFLY,
+            PROXY_SOURCE_THESPEEDX,
+            PROXY_SOURCE_PROXYSCRAPE,
+            PROXY_SOURCE_CUSTOM
+    };
+
+    public static final String[] PROXY_SOURCE_LABELS = new String[] {
+            "Monosans (HTTP, tercepat)",
+            "Proxifly (HTTP)",
+            "TheSpeedX (HTTP)",
+            "ProxyScrape (HTTP)",
+            "URL Kustom"
+    };
+
+    public static final String[] PROXY_SOURCE_URLS = new String[] {
+            "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt",
+            "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.txt",
+            "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+            "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=ipport&format=text&timeout=5000",
+            ""
     };
 
     public static final String[] SOURCE_LANG_CODES = new String[] {
@@ -73,6 +106,10 @@ public final class AppConfig {
     public static final String KEY_GEMINI_BATCH = "gemini_batch";
     public static final String KEY_GEMINI_GLOSSARY = "gemini_glossary";
     public static final String KEY_MYMEMORY_EMAIL = "mymemory_email";
+    public static final String KEY_DEEPL_KEY = "deepl_api_key";
+    public static final String KEY_PROXY_ENABLED = "proxy_enabled";
+    public static final String KEY_PROXY_SOURCE = "proxy_source";
+    public static final String KEY_PROXY_URL = "proxy_url";
     public static final String KEY_DELAY_MS = "delay_ms";
     public static final String KEY_BILINGUAL = "bilingual";
     public static final String KEY_TRANSLATE_META = "translate_meta";
@@ -99,6 +136,11 @@ public final class AppConfig {
             }
         }
         return 0;
+    }
+
+    public static String getProxySourceUrl(String sourceCode) {
+        int idx = indexOf(PROXY_SOURCE_CODES, sourceCode);
+        return PROXY_SOURCE_URLS[idx];
     }
 
     public static String getLangDisplayName(String code) {
@@ -131,6 +173,9 @@ public final class AppConfig {
         public final int geminiBatch;
         public final String geminiGlossary;
         public final String myMemoryEmail;
+        public final String deeplKey;
+        public final boolean proxyEnabled;
+        public final String proxyUrl;
         public final int delayMs;
         public final boolean bilingual;
         public final boolean translateMeta;
@@ -149,7 +194,10 @@ public final class AppConfig {
                 String myMemoryEmail,
                 int delayMs,
                 boolean bilingual,
-                boolean translateMeta) {
+                boolean translateMeta,
+                String deeplKey,
+                boolean proxyEnabled,
+                String proxyUrl) {
             this.sourcePath = sourcePath;
             this.bookId = bookId;
             this.displayFileName = displayFileName;
@@ -164,6 +212,9 @@ public final class AppConfig {
             this.delayMs = Math.max(0, Math.min(30000, delayMs));
             this.bilingual = bilingual;
             this.translateMeta = translateMeta;
+            this.deeplKey = deeplKey == null ? "" : deeplKey.trim();
+            this.proxyEnabled = proxyEnabled;
+            this.proxyUrl = proxyUrl == null ? "" : proxyUrl.trim();
         }
     }
 }

@@ -33,6 +33,9 @@ public class TranslationService extends Service {
     public static final String EXTRA_GEMINI_BATCH = "gemini_batch";
     public static final String EXTRA_GEMINI_GLOSSARY = "gemini_glossary";
     public static final String EXTRA_MYMEMORY_EMAIL = "mymemory_email";
+    public static final String EXTRA_DEEPL_KEY = "deepl_key";
+    public static final String EXTRA_PROXY_ENABLED = "proxy_enabled";
+    public static final String EXTRA_PROXY_URL = "proxy_url";
     public static final String EXTRA_DELAY_MS = "delay_ms";
     public static final String EXTRA_BILINGUAL = "bilingual";
     public static final String EXTRA_TRANSLATE_META = "translate_meta";
@@ -88,7 +91,7 @@ public class TranslationService extends Service {
             }
 
             TranslationState state = TranslationState.getInstance();
-            state.beginJob(config.geminiKey, "Menyiapkan proses terjemahan…");
+            state.beginJob("Menyiapkan proses terjemahan…", config.geminiKey, config.deeplKey);
 
             Notification startNotif = buildProgressNotification("Menyiapkan…", 0, true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -161,7 +164,7 @@ public class TranslationService extends Service {
                     state.finishStopped("Dihentikan. Progres tersimpan dan bisa dilanjutkan kapan saja.");
                     showCompletionNotification("Terjemahan dihentikan", "Progres tersimpan di cache untuk dilanjutkan.");
                 } catch (Exception e) {
-                    String safeMsg = IoUtils.redactSecret(e.getMessage(), config.geminiKey);
+                    String safeMsg = IoUtils.redactSecrets(e.getMessage(), config.geminiKey, config.deeplKey);
                     if (IoUtils.isBlank(safeMsg)) {
                         safeMsg = e.getClass().getSimpleName();
                     }
@@ -202,7 +205,10 @@ public class TranslationService extends Service {
                 intent.getStringExtra(EXTRA_MYMEMORY_EMAIL),
                 intent.getIntExtra(EXTRA_DELAY_MS, 300),
                 intent.getBooleanExtra(EXTRA_BILINGUAL, false),
-                intent.getBooleanExtra(EXTRA_TRANSLATE_META, true)
+                intent.getBooleanExtra(EXTRA_TRANSLATE_META, true),
+                intent.getStringExtra(EXTRA_DEEPL_KEY),
+                intent.getBooleanExtra(EXTRA_PROXY_ENABLED, false),
+                intent.getStringExtra(EXTRA_PROXY_URL)
         );
     }
 
