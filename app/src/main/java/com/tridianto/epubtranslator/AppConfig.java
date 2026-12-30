@@ -17,6 +17,20 @@ public final class AppConfig {
             ENGINE_GEMINI
     };
 
+    public static final String[] PROXY_TYPE_CODES = new String[] {
+            ProxyManager.TYPE_HTTP,
+            ProxyManager.TYPE_SOCKS5
+    };
+
+    public static final String[] PROXY_TYPE_LABELS = new String[] {
+            "HTTP (untuk format ip:port)",
+            "SOCKS5 (untuk format ip:port)"
+    };
+    
+    public static final String KEY_PROXY_ENABLED = "proxy_enabled";
+    public static final String KEY_PROXY_DEFAULT_TYPE = "proxy_default_type";
+    public static final String KEY_PROXY_LIST = "proxy_list";
+
     public static final String[] ENGINE_LABELS = new String[] {
             "Google Translate (Gratis)",
             "MyMemory API (Gratis)",
