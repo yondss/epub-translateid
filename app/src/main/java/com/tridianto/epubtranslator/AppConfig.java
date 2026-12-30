@@ -148,6 +148,9 @@ public final class AppConfig {
         public final int delayMs;
         public final boolean bilingual;
         public final boolean translateMeta;
+        public final boolean proxyEnabled;
+        public final String proxyDefaultType;
+        public final String proxyList;
 
         public JobConfig(
                 String sourcePath,
@@ -163,7 +166,24 @@ public final class AppConfig {
                 String myMemoryEmail,
                 int delayMs,
                 boolean bilingual,
-                boolean translateMeta) {
+                boolean translateMeta,
+                String sourcePath,
+                String bookId,
+                String displayFileName,
+                String srcLang,
+                String tgtLang,
+                String engine,
+                String geminiKey,
+                String geminiModel,
+                int geminiBatch,
+                String geminiGlossary,
+                String myMemoryEmail,
+                int delayMs,
+                boolean bilingual,
+                boolean translateMeta,
+                boolean proxyEnabled,
+                String proxyDefaultType,
+                String proxyList) {
             this.sourcePath = sourcePath;
             this.bookId = bookId;
             this.displayFileName = displayFileName;
@@ -178,6 +198,9 @@ public final class AppConfig {
             this.delayMs = Math.max(0, Math.min(30000, delayMs));
             this.bilingual = bilingual;
             this.translateMeta = translateMeta;
+            this.proxyEnabled = proxyEnabled;
+            this.proxyDefaultType = IoUtils.isBlank(proxyDefaultType) ? ProxyManager.TYPE_HTTP : proxyDefaultType.trim();
+            this.proxyList = proxyList == null ? "" : proxyList.trim();
         }
     }
 }
