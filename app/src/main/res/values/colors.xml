@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="md_primary">#2563EB</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#DBEAFE</color>
+    <color name="md_on_primary_container">#1E3A8A</color>
+    <color name="md_secondary">#0F766E</color>
+    <color name="md_on_secondary">#FFFFFF</color>
+    <color name="md_secondary_container">#CCFBF1</color>
+    <color name="md_on_secondary_container">#115E59</color>
+    <color name="md_background">#F4F6FB</color>
+    <color name="md_surface">#FFFFFF</color>
+    <color name="md_on_surface">#0F172A</color>
+    <color name="md_surface_variant">#E8EEF7</color>
+    <color name="md_on_surface_variant">#475569</color>
+    <color name="md_outline">#CBD5E1</color>
+    <color name="md_error">#DC2626</color>
+    <color name="md_on_error">#FFFFFF</color>
+    <color name="log_bg">#0F172A</color>
+    <color name="log_text">#D1FAE5</color>
+    <color name="status_success">#15803D</color>
+    <color name="ic_launcher_bg">#1E3A8A</color>
+</resources>

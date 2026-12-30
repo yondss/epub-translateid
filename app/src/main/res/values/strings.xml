@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EPUB Translator</string>
+    <string name="app_subtitle">Google Translate • MyMemory • Gemini API</string>
+    <string name="card_file_title">File EPUB</string>
+    <string name="btn_select_epub">Pilih File .EPUB</string>
+    <string name="no_file_selected">Belum ada file dipilih.</string>
+    <string name="card_settings_title">Pengaturan Terjemahan</string>
+    <string name="label_source_lang">Bahasa Sumber</string>
+    <string name="label_target_lang">Bahasa Tujuan</string>
+    <string name="label_engine">Mesin Penerjemah</string>
+    <string name="label_gemini_key">Gemini API Key</string>
+    <string name="label_gemini_model">Model Gemini (bisa ketik manual)</string>
+    <string name="label_gemini_batch">Ukuran Batch Segmen (1–30)</string>
+    <string name="label_gemini_glossary">Glosarium / Instruksi Gaya (Opsional)</string>
+    <string name="hint_gemini_glossary">Contoh: Pertahankan honorifik -san/-kun. Gunakan gaya bahasa novel santai.</string>
+    <string name="btn_test_gemini">Tes Koneksi Gemini</string>
+    <string name="label_mymemory_email">Email MyMemory (Opsional, kuota 50rb/hari)</string>
+    <string name="label_delay_ms">Jeda Antar Request (ms)</string>
+    <string name="switch_bilingual">Mode Bilingual (Simpan teks asli + terjemahan)</string>
+    <string name="switch_metadata">Terjemahkan Judul, Deskripsi &amp; Daftar Isi (TOC)</string>
+    <string name="card_progress_title">Progres &amp; Kontrol</string>
+    <string name="btn_start">Mulai / Lanjutkan</string>
+    <string name="btn_stop">Hentikan</string>
+    <string name="btn_save">Simpan EPUB</string>
+    <string name="btn_share">Bagikan / Buka</string>
+    <string name="btn_clear_cache">Hapus Cache Buku Ini</string>
+    <string name="status_idle">Siap menerjemahkan.</string>
+    <string name="card_log_title">Log Aktivitas</string>
+    <string name="btn_copy_log">Salin</string>
+    <string name="btn_clear_log">Bersihkan</string>
+    <string name="log_empty">Log akan muncul di sini saat proses berjalan…</string>
+    <string name="notif_channel_name">Proses Terjemahan EPUB</string>
+    <string name="notif_channel_desc">Menampilkan progres penerjemahan file EPUB di latar belakang</string>
+    <string name="notif_action_stop">Hentikan</string>
+</resources>
